@@ -1,6 +1,7 @@
 import ExpressServer from "./config/express.config.ts";
 
 import { env } from "./config/env.config.ts";
+import { logger } from "./config/logger.config.ts";
 
 import adminRouter from "./admin/admin.route.ts";
 
@@ -9,8 +10,15 @@ const server = new ExpressServer(env, [adminRouter]);
 server.listen();
 
 const shutdown = async () => {
-	await server.stop();
-	process.exit(0);
+	try {
+		await server.stop();
+		process.exit(0);
+	} catch (err) {
+		// A signal handler has no caller to pass this to: log it and exit non-zero,
+		// so the failure is visible instead of an unhandled rejection.
+		logger.error({ err }, "Graceful shutdown failed");
+		process.exit(1);
+	}
 };
 
 process.on("SIGTERM", shutdown);
