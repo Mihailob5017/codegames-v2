@@ -26,6 +26,7 @@ const app = new ExpressServer(
 		RATE_LIMIT_WINDOW_MS: 60_000,
 		RATE_LIMIT_MAX: 1_000,
 		TRUST_PROXY: 0,
+		CORS_ORIGINS: ["http://localhost:5173"],
 	},
 	[adminRouter],
 ).getApp();

@@ -49,7 +49,7 @@ Tick items off as they're done, and write a [WHIL](WHIL.md) entry for each lesso
 ## Phase 2: Security
 
 - [x] Helmet: learn what each header prevents (TD-028)
-- [ ] CORS limited to the frontend's origin
+- [x] CORS limited to the frontend's origin (TD-029)
 - [ ] Request body size limit (`express.json({ limit })`)
 - [x] `trust proxy`, so client IPs are correct behind a proxy (`TRUST_PROXY`, TD-028)
 - [ ] Authentication: access and refresh tokens, token rotation, logout and revocation, password hashing (TD-017)

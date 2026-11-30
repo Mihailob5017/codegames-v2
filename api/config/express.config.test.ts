@@ -1,3 +1,4 @@
+import { Server } from "node:http";
 import { createServer } from "node:net";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +14,7 @@ const testEnv = (overrides: Partial<EnvConfig> = {}): EnvConfig => ({
 	RATE_LIMIT_WINDOW_MS: 60_000,
 	RATE_LIMIT_MAX: 1_000,
 	TRUST_PROXY: 0,
+	CORS_ORIGINS: ["http://localhost:5173"],
 	...overrides,
 });
 
@@ -77,6 +79,45 @@ describe("ExpressServer lifecycle", () => {
 		await expect(
 			fetch(`${baseUrl}/api/v1/admin/health-check`),
 		).rejects.toThrow();
+	});
+
+	it("resolves stop() when listen() was never called, instead of hanging", async () => {
+		await expect(server.stop()).resolves.toBeUndefined();
+	});
+
+	it("rejects stop() when closing the server fails", async () => {
+		server.listen();
+		await vi.waitFor(() => fetch(`${baseUrl}/api/v1/admin/health-check`));
+		vi.spyOn(Server.prototype, "close").mockImplementationOnce(function (
+			this: Server,
+			callback?: (err?: Error) => void,
+		) {
+			callback?.(new Error("close failed"));
+			return this;
+		});
+
+		await expect(server.stop()).rejects.toThrow("close failed");
+	});
+
+	it("resolves both calls when stop() is called again while closing (Ctrl+C twice)", async () => {
+		server.listen();
+		await vi.waitFor(() => fetch(`${baseUrl}/api/v1/admin/health-check`));
+
+		const first = server.stop();
+		const second = server.stop();
+
+		await expect(Promise.all([first, second])).resolves.toEqual([
+			undefined,
+			undefined,
+		]);
+	});
+
+	it("resolves a second stop() after the server has already stopped", async () => {
+		server.listen();
+		await vi.waitFor(() => fetch(`${baseUrl}/api/v1/admin/health-check`));
+		await server.stop();
+
+		await expect(server.stop()).resolves.toBeUndefined();
 	});
 });
 
@@ -168,6 +209,24 @@ describe("rate limiting", () => {
 		expect(statuses).toEqual([200, 200, 200]);
 	});
 
+	it.each([
+		["a trailing slash", "/api/v1/admin/health-check/"],
+		["different letter case", "/API/v1/admin/Health-Check"],
+	])(
+		"never limits the health check when it is called with %s",
+		async (_label, path) => {
+			const app = buildApp({ RATE_LIMIT_MAX: 1 });
+
+			const statuses = [];
+			for (let i = 0; i < 3; i++) {
+				statuses.push((await request(app).get(path)).status);
+			}
+
+			// Express routes these to the health check too, so they must not be counted.
+			expect(statuses).toEqual([200, 200, 200]);
+		},
+	);
+
 	it("ignores X-Forwarded-For by default, so a client cannot dodge the limit by faking it", async () => {
 		const app = buildApp({ RATE_LIMIT_MAX: 1, TRUST_PROXY: 0 });
 		await request(app)
@@ -196,5 +255,100 @@ describe("rate limiting", () => {
 
 		expect(otherClient.status).toBe(404);
 		expect(sameClient.status).toBe(429);
+	});
+});
+
+describe("CORS", () => {
+	const WEB_ORIGIN = "http://localhost:5173";
+
+	const preflight = (app: ReturnType<typeof buildApp>, headers = "") =>
+		request(app)
+			.options("/api/v1/admin/users")
+			.set("Origin", WEB_ORIGIN)
+			.set("Access-Control-Request-Method", "POST")
+			.set("Access-Control-Request-Headers", headers);
+
+	it("lets an allowed origin read the response", async () => {
+		const res = await request(buildApp())
+			.get("/api/v1/admin/health-check")
+			.set("Origin", WEB_ORIGIN);
+
+		expect(res.headers["access-control-allow-origin"]).toBe(WEB_ORIGIN);
+		expect(res.headers["vary"]).toMatch(/Origin/);
+	});
+
+	it("allows every origin in the list, not only the first", async () => {
+		const app = buildApp({
+			CORS_ORIGINS: [WEB_ORIGIN, "https://codegames.example.com"],
+		});
+
+		const res = await request(app)
+			.get("/api/v1/admin/health-check")
+			.set("Origin", "https://codegames.example.com");
+
+		expect(res.headers["access-control-allow-origin"]).toBe(
+			"https://codegames.example.com",
+		);
+	});
+
+	it("does not allow other origins, although the request itself still runs", async () => {
+		const res = await request(buildApp())
+			.get("/api/v1/admin/health-check")
+			.set("Origin", "http://evil.example");
+
+		// CORS is enforced by the browser: the server answers, but without the header
+		// the browser hides the response from the other origin's JavaScript.
+		expect(res.status).toBe(200);
+		expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+	});
+
+	it("answers a preflight with only the request headers the API reads", async () => {
+		const res = await preflight(
+			buildApp(),
+			"authorization, content-type, x-anything",
+		);
+
+		expect(res.status).toBe(204);
+		expect(res.headers["access-control-allow-origin"]).toBe(WEB_ORIGIN);
+		expect(res.headers["access-control-allow-headers"]).toBe(
+			"Content-Type,Authorization",
+		);
+		expect(res.headers["access-control-allow-methods"]).toMatch(/POST/);
+		expect(res.headers["access-control-max-age"]).toBe("600");
+	});
+
+	it("does not count preflights against the rate limit", async () => {
+		const app = buildApp({ RATE_LIMIT_MAX: 1 });
+		await preflight(app, "content-type");
+
+		const res = await request(app)
+			.get("/api/v1/unknown")
+			.set("Origin", WEB_ORIGIN);
+
+		expect(res.status).toBe(404);
+	});
+
+	it("lets the frontend read a 429 and when to retry", async () => {
+		const app = buildApp({ RATE_LIMIT_MAX: 1 });
+		await request(app).get("/api/v1/unknown").set("Origin", WEB_ORIGIN);
+
+		const res = await request(app)
+			.get("/api/v1/unknown")
+			.set("Origin", WEB_ORIGIN);
+
+		expect(res.status).toBe(429);
+		expect(res.headers["access-control-allow-origin"]).toBe(WEB_ORIGIN);
+		expect(res.headers["retry-after"]).toBeDefined();
+		const exposed = res.headers["access-control-expose-headers"]
+			.split(",")
+			.map((header: string) => header.trim());
+		expect(exposed).toEqual(
+			expect.arrayContaining([
+				"Retry-After",
+				"X-RateLimit-Limit",
+				"X-RateLimit-Remaining",
+				"X-RateLimit-Reset",
+			]),
+		);
 	});
 });

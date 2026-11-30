@@ -236,6 +236,22 @@ Decisions are never edited once accepted; if one changes, add a new record and m
   - One global limit covers every route. Login and other expensive endpoints will need their own, stricter limiters (TD-017).
   - `TRUST_PROXY` must be set correctly when deploying (TD-019). 0 behind a proxy throttles all users together, and a value that is too high lets clients spoof their IP.
 
+## TD-029: CORS limited to the frontend's origins
+
+- **Status:** Accepted
+- **Context:** The web app (`http://localhost:5173`) and the API (`http://localhost:5000`) are different origins, so the browser hides API responses from the web app unless the API allows its origin. CORS only governs what a browser lets a page read: a request from a disallowed origin still runs, and non-browser clients ignore CORS entirely, so it is not access control.
+- **Decision:** The `cors` package with an explicit configuration:
+  - **`origin`:** the list in `CORS_ORIGINS` (comma-separated). Each entry must be a bare `http(s)` origin, since the browser's `Origin` header never has a path, a trailing slash or uppercase. Outside production it defaults to `http://localhost:5173`; in production it is required, and startup fails without it.
+  - **`allowedHeaders`:** `Content-Type` and `Authorization`, the only request headers the API reads.
+  - **`exposedHeaders`:** `Retry-After` and `X-RateLimit-Limit/-Remaining/-Reset`, so the frontend can read when to retry after a 429.
+  - **`maxAge`:** 600 seconds, so a preflight answer is reused instead of repeated before every non-simple request.
+  - **Order** (updates TD-028's): `pinoHttp` → `helmet` → `cors` → rate limiter → `express.json()`. CORS answers preflights before the limiter, so they don't use up a client's limit, and a 429 still carries `Access-Control-Allow-Origin`, so the browser lets the frontend read it.
+- **Alternatives considered:** `origin: true` or `*` (any site could read responses; `*` is also rejected by browsers once credentials are sent); no `allowedHeaders` (the package then allows any header the browser asks for); a hand-written middleware (planned as an exercise, skipped in favour of the maintained package).
+- **Consequences:**
+  - Every deployed frontend origin must be listed in `CORS_ORIGINS`, exactly, or browsers block it.
+  - `credentials` is off. If TD-017 puts the refresh token in a cookie, it must be turned on, and the allowlist becomes the only thing deciding which sites may send that cookie.
+  - `methods` must list any new HTTP method a route uses, or its preflight fails in the browser while working from curl or tests.
+
 ## Open Decisions
 
 ## TD-014: Frontend routing and server-state fetching
