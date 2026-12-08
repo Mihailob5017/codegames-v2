@@ -252,6 +252,31 @@ Decisions are never edited once accepted; if one changes, add a new record and m
   - `credentials` is off. If TD-017 puts the refresh token in a cookie, it must be turned on, and the allowlist becomes the only thing deciding which sites may send that cookie.
   - `methods` must list any new HTTP method a route uses, or its preflight fails in the browser while working from curl or tests.
 
+## TD-017: Authentication and authorisation
+
+- **Status:** Accepted
+- **Context:** Users need accounts, and `/admin` is reachable by anyone today. Passwords are stored in plain text (a known deferral). The API is stateless and checks every request on its own, the web app runs on another origin (TD-029), and `bcryptjs` and `jsonwebtoken` are already dependencies. A JWT cannot be revoked once issued, and bcrypt is deliberately slow, so both choices need limits around them.
+- **Decision:**
+  - **Passwords:** hashed with `bcryptjs` using the async API, so other requests keep running while a hash is computed. Cost `BCRYPT_ROUNDS`, default **12** (about 200 ms per hash, measured), at least 10 in production; tests use 4. Passwords are limited to **72 bytes**, because bcrypt ignores anything after that. The hash never leaves the repository layer, and responses never contain it.
+  - **Access token:** a JWT signed with **HS256** and `JWT_ACCESS_SECRET`, lifetime **15 minutes**, claims `sub` (the user id, as a string) and `role`. Sent as `Authorization: Bearer <token>`; the web app keeps it in memory, never in `localStorage`. Verification pins `algorithms: ["HS256"]`.
+  - **Refresh token:** a JWT signed with a separate `JWT_REFRESH_SECRET`, lifetime **7 days**, sent as an `httpOnly; Secure; SameSite=Strict` cookie limited to `/api/v1/auth`. Only a hash of it is stored, in a `refresh_tokens` table (user, token hash, family id, expiry, revoked). Each use issues a new pair and revokes the old token (**rotation**). If a revoked token is used again, it was stolen, and the whole family is revoked.
+  - **Routes:** `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, in a new `api/auth/` module (TD-025).
+  - **Authorisation:** users have a `role` (`user` or `admin`). The `requireAuth` middleware verifies the access token and sets `req.user = { id, role }`; `requireRole("admin")` protects `/admin`.
+  - **Errors:** a missing, invalid or expired token, or wrong credentials, gives **401 `UNAUTHORIZED`**; a valid user with the wrong role gives **403 `FORBIDDEN`**. Both follow the error contract (TD-027). Login says "Invalid email or password" in both cases, and checks a password against a dummy hash when the email is unknown, so neither the message nor the response time reveals which emails exist.
+  - **Brute force:** `/auth/login` gets its own rate limiter of **5 attempts per 15 minutes** per IP, on top of the global one (TD-028).
+  - **Config:** both secrets are required in production and must be at least 32 characters (`openssl rand -base64 32`). CORS turns `credentials` on for the refresh cookie (TD-029). Logs redact `password`, `accessToken` and `refreshToken` from request bodies (TD-023).
+- **Alternatives considered:**
+  - Server-side sessions (`express-session` with a store): revocable, but a database lookup on every request, which is the trade-off this project wants to learn with JWTs.
+  - Both tokens in `localStorage`: simple, but any XSS bug can read them.
+  - One long-lived token with no refresh: a stolen token stays valid for its whole life and cannot be revoked.
+  - One shared secret: an access token could then be used as a refresh token.
+  - Native `bcrypt`: runs hashing on a background thread, but needs C++ build tools in the Alpine image.
+- **Consequences:**
+  - A stolen access token works for up to 15 minutes. A role change takes effect only when the user's next access token is issued.
+  - `credentials: true` makes the exact CORS allowlist (TD-029) the only thing deciding which sites can send the refresh cookie, so it must stay exact. Same-site cookies also mean the API and the web app need to share a site in production.
+  - New pieces: the `refresh_tokens` table and migration, `cookie-parser`, the `UNAUTHORIZED` and `FORBIDDEN` error codes, and four env variables.
+  - Each login costs about 200 ms of CPU, which makes it an easy denial-of-service target without the login limiter.
+
 ## Open Decisions
 
 ## TD-014: Frontend routing and server-state fetching
@@ -268,11 +293,6 @@ Decisions are never edited once accepted; if one changes, add a new record and m
 
 - **Status:** Open
 - **Context:** Per-run CPU/time/memory limits, concurrency/queueing, and ensuring Piston has no outbound network access.
-
-## TD-017: Authentication and authorisation
-
-- **Status:** Proposed
-- **Context:** Dependencies present (`jsonwebtoken`, `bcryptjs`) suggest JWT with bcrypt password hashing. To confirm: token storage (httpOnly cookie vs. header), refresh strategy, roles/permissions.
 
 ## TD-018: API conventions
 

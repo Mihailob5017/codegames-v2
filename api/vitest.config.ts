@@ -8,6 +8,13 @@ export default defineConfig({
 		// Every test starts from a clean slate: no leaked spies, mocks or env stubs.
 		restoreMocks: true,
 		unstubEnvs: true,
+		// Set before any test file is imported, so modules that read `env` at import time
+		// (e.g. the admin service) load. Nothing here connects to a real database.
+		env: {
+			DATABASE_URL: "postgresql://unused@localhost/unused",
+			// The lowest bcrypt cost, so hashing in tests takes milliseconds, not ~200 ms.
+			BCRYPT_ROUNDS: "4",
+		},
 		coverage: {
 			provider: "v8",
 			include: ["**/*.ts"],

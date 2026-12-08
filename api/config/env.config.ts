@@ -1,7 +1,17 @@
 import z from "zod";
 
-// The Vite dev server; the CORS default outside production.
+// Defaults outside production only. The secrets are public (they're in this file), so
+// they must never sign a real token: production requires its own values (TD-017).
 const DEV_WEB_ORIGIN = "http://localhost:5173";
+const DEV_JWT_ACCESS_SECRET = "dev-only-access-secret-never-use-in-production";
+const DEV_JWT_REFRESH_SECRET =
+	"dev-only-refresh-secret-never-use-in-production";
+
+const PRODUCTION_REQUIRED = [
+	"CORS_ORIGINS",
+	"JWT_ACCESS_SECRET",
+	"JWT_REFRESH_SECRET",
+] as const;
 
 const envSchema = z
 	.object({
@@ -16,6 +26,12 @@ const envSchema = z
 		// How many reverse proxies sit in front of the API. 0 means req.ip is the
 		// socket address and X-Forwarded-For is ignored, so it cannot be spoofed.
 		TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+		// bcrypt work factor: each +1 doubles the time per hash (12 ≈ 200 ms, TD-017).
+		BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
+		// HS256 secrets for the access and refresh tokens (TD-017). Optional here: a dev
+		// default and the production check are applied below.
+		JWT_ACCESS_SECRET: z.string().min(32).optional(),
+		JWT_REFRESH_SECRET: z.string().min(32).optional(),
 		// Comma-separated origins the browser may call the API from (TD-029).
 		// Optional here; the default and the production check are applied below.
 		CORS_ORIGINS: z
@@ -51,21 +67,34 @@ const envSchema = z
 			.optional(),
 	})
 	.transform((config, ctx) => {
-		if (config.CORS_ORIGINS)
-			return { ...config, CORS_ORIGINS: config.CORS_ORIGINS };
-
-		// Falling back to the dev origin in production would start fine but block every
-		// browser call from the real frontend, with nothing pointing at the cause.
 		if (config.NODE_ENV === "production") {
-			ctx.addIssue({
-				code: "custom",
-				path: ["CORS_ORIGINS"],
-				message: "CORS_ORIGINS must be set in production",
-			});
-			return z.NEVER;
+			// The dev fallbacks would let production start, but with the CORS origin every
+			// real browser call is blocked, and with a public dev secret anyone can forge a
+			// token. Fail at startup instead, and list everything that is missing.
+			const missing = PRODUCTION_REQUIRED.filter((key) => !config[key]);
+			for (const key of missing) {
+				ctx.addIssue({
+					code: "custom",
+					path: [key],
+					message: `${key} must be set in production`,
+				});
+			}
+			if (config.BCRYPT_ROUNDS < 10) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["BCRYPT_ROUNDS"],
+					message: "BCRYPT_ROUNDS must be at least 10 in production",
+				});
+			}
+			if (missing.length > 0 || config.BCRYPT_ROUNDS < 10) return z.NEVER;
 		}
 
-		return { ...config, CORS_ORIGINS: [DEV_WEB_ORIGIN] };
+		return {
+			...config,
+			CORS_ORIGINS: config.CORS_ORIGINS ?? [DEV_WEB_ORIGIN],
+			JWT_ACCESS_SECRET: config.JWT_ACCESS_SECRET ?? DEV_JWT_ACCESS_SECRET,
+			JWT_REFRESH_SECRET: config.JWT_REFRESH_SECRET ?? DEV_JWT_REFRESH_SECRET,
+		};
 	});
 
 export type EnvConfig = z.infer<typeof envSchema>;

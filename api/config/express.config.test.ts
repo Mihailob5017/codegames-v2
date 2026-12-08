@@ -15,6 +15,9 @@ const testEnv = (overrides: Partial<EnvConfig> = {}): EnvConfig => ({
 	RATE_LIMIT_MAX: 1_000,
 	TRUST_PROXY: 0,
 	CORS_ORIGINS: ["http://localhost:5173"],
+	BCRYPT_ROUNDS: 4,
+	JWT_ACCESS_SECRET: "test-access-secret-at-least-32-characters",
+	JWT_REFRESH_SECRET: "test-refresh-secret-at-least-32-characters",
 	...overrides,
 });
 

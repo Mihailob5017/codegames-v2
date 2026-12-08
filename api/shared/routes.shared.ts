@@ -1,4 +1,4 @@
-import { API_ROUTE } from "../helpers/contants.ts";
+import { API_ROUTE } from "../helpers/constants.ts";
 
 // TODO[maybe]: Add a env secret to an admin route for enhanced security, and a login for the admin dashboard if I decide to build it
 export const adminRoutes = {

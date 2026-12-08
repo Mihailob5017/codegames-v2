@@ -146,6 +146,12 @@ describe("createUserValidation", () => {
 		});
 	});
 
+	// bcrypt only uses the first 72 bytes, so two passwords that share them would match.
+	// 19 emoji are 19 characters (within .max(50)) but 76 bytes in UTF-8 (TD-017).
+	it.todo(
+		"rejects a password longer than 72 bytes, even when it is under the character limit",
+	);
+
 	it("keeps password whitespace, since it is part of the secret", () => {
 		const password = "  secret  ";
 

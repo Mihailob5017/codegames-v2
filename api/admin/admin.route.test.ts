@@ -5,6 +5,7 @@ import ExpressServer from "../config/express.config.ts";
 import type { User } from "../db/schema.ts";
 import { AdminRepository } from "./admin.repository.ts";
 import adminRouter from "./admin.route.ts";
+import { verifyPassword } from "../auth/auth.password.ts";
 
 // Replace the DB boundary so the controller and service run for real without
 // importing db.config.ts (which needs DATABASE_URL) or touching a database.
@@ -27,6 +28,9 @@ const app = new ExpressServer(
 		RATE_LIMIT_MAX: 1_000,
 		TRUST_PROXY: 0,
 		CORS_ORIGINS: ["http://localhost:5173"],
+		BCRYPT_ROUNDS: 4,
+		JWT_ACCESS_SECRET: "test-access-secret-at-least-32-characters",
+		JWT_REFRESH_SECRET: "test-refresh-secret-at-least-32-characters",
 	},
 	[adminRouter],
 ).getApp();
@@ -80,6 +84,13 @@ describe(`GET ${HEALTH_CHECK}`, () => {
 	});
 });
 
+// What the repository should receive: the validated user, with the password replaced by
+// a bcrypt hash at the test cost (BCRYPT_ROUNDS=4 in vitest.config.ts).
+const savedUser = () => ({
+	...validUser(),
+	password: expect.stringMatching(/^\$2b\$04\$/),
+});
+
 describe(`POST ${USERS}`, () => {
 	it("responds 201 with the public fields of the created user", async () => {
 		vi.mocked(AdminRepository.createUser).mockResolvedValueOnce(storedUser());
@@ -96,8 +107,20 @@ describe(`POST ${USERS}`, () => {
 			score: 0,
 			isVerified: false,
 		});
-		expect(AdminRepository.createUser).toHaveBeenCalledWith(validUser());
+		expect(AdminRepository.createUser).toHaveBeenCalledWith(savedUser());
 		expect(pipelineErrors).toEqual([]);
+	});
+
+	it("stores a bcrypt hash of the password, never the password itself", async () => {
+		vi.mocked(AdminRepository.createUser).mockResolvedValueOnce(storedUser());
+
+		await request(app).post(USERS).send(validUser());
+
+		const saved = vi.mocked(AdminRepository.createUser).mock.calls[0]?.[0];
+		expect(saved?.password).not.toBe(validUser().password);
+		await expect(
+			verifyPassword(validUser().password, saved?.password ?? ""),
+		).resolves.toBe(true);
 	});
 
 	it("never returns the password or other internal fields", async () => {
@@ -119,7 +142,7 @@ describe(`POST ${USERS}`, () => {
 			.post(USERS)
 			.send({ ...validUser(), isAdmin: true, isVerified: true });
 
-		expect(AdminRepository.createUser).toHaveBeenCalledWith(validUser());
+		expect(AdminRepository.createUser).toHaveBeenCalledWith(savedUser());
 	});
 
 	it("responds 400 with a per-field error list for an invalid payload", async () => {

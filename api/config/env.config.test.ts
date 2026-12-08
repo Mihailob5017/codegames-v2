@@ -2,6 +2,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 const VALID_DATABASE_URL = "postgresql://user:pass@localhost:5433/codegames";
+const ACCESS_SECRET = "prod-access-secret-at-least-32-characters";
+const REFRESH_SECRET = "prod-refresh-secret-at-least-32-characters";
+
+// Everything production requires, so a test can leave out exactly one thing.
+const stubProduction = (overrides: Record<string, string | undefined> = {}) => {
+	const values = {
+		NODE_ENV: "production",
+		CORS_ORIGINS: "https://codegames.example.com",
+		JWT_ACCESS_SECRET: ACCESS_SECRET,
+		JWT_REFRESH_SECRET: REFRESH_SECRET,
+		...overrides,
+	};
+	for (const [key, value] of Object.entries(values)) vi.stubEnv(key, value);
+};
 
 // env.config parses process.env at import time, so each test needs a fresh module.
 const loadEnv = async () => {
@@ -19,9 +33,12 @@ describe("env config", () => {
 		vi.stubEnv("RATE_LIMIT_MAX", undefined);
 		vi.stubEnv("TRUST_PROXY", undefined);
 		vi.stubEnv("CORS_ORIGINS", undefined);
+		vi.stubEnv("BCRYPT_ROUNDS", undefined);
+		vi.stubEnv("JWT_ACCESS_SECRET", undefined);
+		vi.stubEnv("JWT_REFRESH_SECRET", undefined);
 	});
 
-	it("applies defaults for PORT, NODE_ENV, the rate limit, trust proxy and CORS", async () => {
+	it("applies defaults for every optional setting outside production", async () => {
 		const env = await loadEnv();
 
 		expect(env).toEqual({
@@ -32,7 +49,24 @@ describe("env config", () => {
 			RATE_LIMIT_MAX: 100,
 			TRUST_PROXY: 0,
 			CORS_ORIGINS: ["http://localhost:5173"],
+			BCRYPT_ROUNDS: 12,
+			JWT_ACCESS_SECRET: expect.stringMatching(/^.{32,}$/),
+			JWT_REFRESH_SECRET: expect.stringMatching(/^.{32,}$/),
 		});
+	});
+
+	it("uses different dev defaults for the access and refresh secrets", async () => {
+		const env = await loadEnv();
+
+		expect(env.JWT_ACCESS_SECRET).not.toBe(env.JWT_REFRESH_SECRET);
+	});
+
+	it("coerces BCRYPT_ROUNDS from a string, because bcrypt treats a string as a salt", async () => {
+		vi.stubEnv("BCRYPT_ROUNDS", "4");
+
+		const env = await loadEnv();
+
+		expect(env.BCRYPT_ROUNDS).toBe(4);
 	});
 
 	it("parses CORS_ORIGINS as a comma-separated list, trimming spaces and ignoring empty entries", async () => {
@@ -69,8 +103,11 @@ describe("env config", () => {
 		const env = await loadEnv();
 
 		expect(Object.keys(env).sort()).toEqual([
+			"BCRYPT_ROUNDS",
 			"CORS_ORIGINS",
 			"DATABASE_URL",
+			"JWT_ACCESS_SECRET",
+			"JWT_REFRESH_SECRET",
 			"NODE_ENV",
 			"PORT",
 			"RATE_LIMIT_MAX",
@@ -90,8 +127,7 @@ describe("env config", () => {
 	it.each(["development", "production", "test"])(
 		"accepts NODE_ENV=%s",
 		async (nodeEnv) => {
-			vi.stubEnv("NODE_ENV", nodeEnv);
-			vi.stubEnv("CORS_ORIGINS", "https://codegames.example.com");
+			stubProduction({ NODE_ENV: nodeEnv });
 
 			const env = await loadEnv();
 
@@ -99,21 +135,36 @@ describe("env config", () => {
 		},
 	);
 
-	it("requires CORS_ORIGINS in production instead of falling back to the dev origin", async () => {
-		vi.stubEnv("NODE_ENV", "production");
+	it.each(["CORS_ORIGINS", "JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET"])(
+		"requires %s in production instead of falling back to a dev default",
+		async (key) => {
+			stubProduction({ [key]: undefined });
+
+			await expect(loadEnv()).rejects.toThrow(
+				`${key} must be set in production`,
+			);
+		},
+	);
+
+	it("requires BCRYPT_ROUNDS of at least 10 in production", async () => {
+		stubProduction({ BCRYPT_ROUNDS: "9" });
 
 		await expect(loadEnv()).rejects.toThrow(
-			"CORS_ORIGINS must be set in production",
+			"BCRYPT_ROUNDS must be at least 10 in production",
 		);
 	});
 
-	it("uses the explicit CORS_ORIGINS in production", async () => {
-		vi.stubEnv("NODE_ENV", "production");
-		vi.stubEnv("CORS_ORIGINS", "https://codegames.example.com");
+	it("uses the explicit values in production", async () => {
+		stubProduction();
 
 		const env = await loadEnv();
 
-		expect(env.CORS_ORIGINS).toEqual(["https://codegames.example.com"]);
+		expect(env).toMatchObject({
+			CORS_ORIGINS: ["https://codegames.example.com"],
+			JWT_ACCESS_SECRET: ACCESS_SECRET,
+			JWT_REFRESH_SECRET: REFRESH_SECRET,
+			BCRYPT_ROUNDS: 12,
+		});
 	});
 
 	it.each(["development", "test"])(
@@ -152,6 +203,15 @@ describe("env config", () => {
 		["CORS_ORIGINS is not a URL", { CORS_ORIGINS: "not-a-url" }],
 		["CORS_ORIGINS is not http(s)", { CORS_ORIGINS: "ftp://localhost:5173" }],
 		["CORS_ORIGINS is uppercase", { CORS_ORIGINS: "HTTP://LOCALHOST:5173" }],
+		// bcrypt only accepts costs 4-31; above 15 a single hash takes seconds.
+		["BCRYPT_ROUNDS is below 4", { BCRYPT_ROUNDS: "3" }],
+		["BCRYPT_ROUNDS is above 15", { BCRYPT_ROUNDS: "16" }],
+		["BCRYPT_ROUNDS is fractional", { BCRYPT_ROUNDS: "10.5" }],
+		["BCRYPT_ROUNDS is not numeric", { BCRYPT_ROUNDS: "abc" }],
+		// Short HMAC secrets can be brute-forced from a single token.
+		["JWT_ACCESS_SECRET is too short", { JWT_ACCESS_SECRET: "too-short" }],
+		["JWT_REFRESH_SECRET is too short", { JWT_REFRESH_SECRET: "too-short" }],
+		["JWT_ACCESS_SECRET is empty", { JWT_ACCESS_SECRET: "" }],
 		[
 			"one of several CORS_ORIGINS is invalid",
 			{ CORS_ORIGINS: "http://localhost:5173,http://example.com/" },
