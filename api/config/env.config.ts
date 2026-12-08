@@ -89,11 +89,25 @@ const envSchema = z
 			if (missing.length > 0 || config.BCRYPT_ROUNDS < 10) return z.NEVER;
 		}
 
+		const accessSecret = config.JWT_ACCESS_SECRET ?? DEV_JWT_ACCESS_SECRET;
+		const refreshSecret = config.JWT_REFRESH_SECRET ?? DEV_JWT_REFRESH_SECRET;
+
+		// With one shared secret an access token would also verify as a refresh token,
+		// and the other way round (TD-017). Checked in every environment.
+		if (accessSecret === refreshSecret) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["JWT_REFRESH_SECRET"],
+				message: "JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different",
+			});
+			return z.NEVER;
+		}
+
 		return {
 			...config,
 			CORS_ORIGINS: config.CORS_ORIGINS ?? [DEV_WEB_ORIGIN],
-			JWT_ACCESS_SECRET: config.JWT_ACCESS_SECRET ?? DEV_JWT_ACCESS_SECRET,
-			JWT_REFRESH_SECRET: config.JWT_REFRESH_SECRET ?? DEV_JWT_REFRESH_SECRET,
+			JWT_ACCESS_SECRET: accessSecret,
+			JWT_REFRESH_SECRET: refreshSecret,
 		};
 	});
 

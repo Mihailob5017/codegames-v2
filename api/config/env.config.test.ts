@@ -61,6 +61,30 @@ describe("env config", () => {
 		expect(env.JWT_ACCESS_SECRET).not.toBe(env.JWT_REFRESH_SECRET);
 	});
 
+	it.each(["development", "production"])(
+		"rejects identical access and refresh secrets when NODE_ENV=%s",
+		async (nodeEnv) => {
+			stubProduction({
+				NODE_ENV: nodeEnv,
+				JWT_ACCESS_SECRET: ACCESS_SECRET,
+				JWT_REFRESH_SECRET: ACCESS_SECRET,
+			});
+
+			await expect(loadEnv()).rejects.toThrow(
+				"JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different",
+			);
+		},
+	);
+
+	it("rejects a refresh secret that equals the dev access default", async () => {
+		const devDefaults = await loadEnv();
+		vi.stubEnv("JWT_REFRESH_SECRET", devDefaults.JWT_ACCESS_SECRET);
+
+		await expect(loadEnv()).rejects.toThrow(
+			"JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different",
+		);
+	});
+
 	it("coerces BCRYPT_ROUNDS from a string, because bcrypt treats a string as a salt", async () => {
 		vi.stubEnv("BCRYPT_ROUNDS", "4");
 

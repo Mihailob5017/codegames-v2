@@ -17,6 +17,10 @@ describe("schemaErrors", () => {
 			schemaErrors.mustBeType("email", "valid email"),
 			"email must be a valid email",
 		],
+		[
+			schemaErrors.maxBytes("password", 72),
+			"password must be at most 72 bytes",
+		],
 	])("formats %j", (actual, expected) => {
 		expect(actual).toBe(expected);
 	});

@@ -146,11 +146,33 @@ describe("createUserValidation", () => {
 		});
 	});
 
-	// bcrypt only uses the first 72 bytes, so two passwords that share them would match.
-	// 19 emoji are 19 characters (within .max(50)) but 76 bytes in UTF-8 (TD-017).
-	it.todo(
-		"rejects a password longer than 72 bytes, even when it is under the character limit",
-	);
+	// bcrypt only uses the first 72 bytes, so two passwords that share them would match
+	// (TD-017). An emoji is 4 bytes in UTF-8 but only 2 characters for .max(50).
+	describe("password byte limit", () => {
+		it("rejects a password over 72 bytes, even when it is under the character limit", () => {
+			const password = "😀".repeat(19); // 38 characters, 76 bytes
+
+			expect(messagesFor(validUser({ password }))).toEqual([
+				"password must be at most 72 bytes",
+			]);
+		});
+
+		it("accepts a password of exactly 72 bytes", () => {
+			const password = "😀".repeat(18); // 36 characters, 72 bytes
+
+			expect(createUserValidation(validUser({ password }))).toMatchObject({
+				password,
+			});
+		});
+
+		it("accepts the longest ASCII password, since 50 characters are 50 bytes", () => {
+			const password = "a".repeat(50);
+
+			expect(createUserValidation(validUser({ password }))).toMatchObject({
+				password,
+			});
+		});
+	});
 
 	it("keeps password whitespace, since it is part of the secret", () => {
 		const password = "  secret  ";

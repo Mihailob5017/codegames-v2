@@ -2,7 +2,7 @@ import type { CreateUserInput } from "./admin.validation.ts";
 import type { User } from "../db/schema.ts";
 import { AdminRepository } from "./admin.repository.ts";
 import { AppError } from "../error/app-error.ts";
-import { encryptPassword, verifyPassword } from "../auth/auth.password.ts";
+import { encryptPassword } from "../auth/auth.password.ts";
 import { env } from "../config/env.config.ts";
 // The only user fields the API may expose; password, isAdmin and timestamps stay server-side.
 type UserResponse = Pick<

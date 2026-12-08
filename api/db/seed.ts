@@ -1,4 +1,6 @@
 import { db } from "../config/db.config.ts";
+import { env } from "../config/env.config.ts";
+import { encryptPassword } from "../auth/auth.password.ts";
 import { users, type NewUser } from "./schema.ts";
 
 const seedUsers: NewUser[] = [
@@ -105,9 +107,18 @@ const seedUsers: NewUser[] = [
 ];
 
 const seed = async () => {
+	// Stored the same way as users created through the API (TD-017), so seeded users can
+	// log in. Each password is hashed separately, so each gets its own salt.
+	const usersWithHashedPasswords = await Promise.all(
+		seedUsers.map(async (user) => ({
+			...user,
+			password: await encryptPassword(user.password, env.BCRYPT_ROUNDS),
+		})),
+	);
+
 	const inserted = await db
 		.insert(users)
-		.values(seedUsers)
+		.values(usersWithHashedPasswords)
 		.onConflictDoNothing()
 		.returning({ id: users.id, email: users.email });
 
