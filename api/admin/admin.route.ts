@@ -4,7 +4,7 @@ import {
 	createUser,
 	deleteUser,
 	getAllUsers,
-	getUser,
+	getUserById,
 } from "./admin.controller.ts";
 import { adminRoutes } from "../shared/routes.shared.ts";
 
@@ -16,7 +16,7 @@ router.post(adminRoutes.users, createUser);
 
 router.get(adminRoutes.users, getAllUsers);
 
-router.get(adminRoutes.userById, getUser);
+router.get(adminRoutes.userById, getUserById);
 
 router.delete(adminRoutes.userById, deleteUser);
 

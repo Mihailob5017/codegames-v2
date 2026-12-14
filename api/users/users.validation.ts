@@ -1,4 +1,4 @@
-import { schemaErrors } from "./../helpers/errors.ts";
+import { schemaErrors } from "../helpers/errors.ts";
 import { z } from "zod";
 
 // bcrypt's input limit (TD-017).
@@ -35,6 +35,6 @@ const createUserSchema = z.object({
 
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 
-export const createUserValidation = (data: unknown) => {
+export const validateCreateUser = (data: unknown) => {
 	return createUserSchema.parse(data);
 };

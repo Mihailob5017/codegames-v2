@@ -18,7 +18,7 @@ const toResponseBody = (error: AppError): ErrorResponseBody => {
 	return responseBody;
 };
 
-const isDatabaseError = (err: unknown): DatabaseError | null => {
+const getDatabaseError = (err: unknown): DatabaseError | null => {
 	if (err instanceof DatabaseError) return err;
 
 	if (err instanceof Error && err.cause instanceof DatabaseError)
@@ -27,7 +27,7 @@ const isDatabaseError = (err: unknown): DatabaseError | null => {
 	return null;
 };
 
-const isClientHttpStatus = (err: unknown): number | null => {
+const getClientHttpStatus = (err: unknown): number | null => {
 	if (!(err instanceof Error)) return null;
 
 	const { statusCode, status } = err as {
@@ -58,7 +58,7 @@ const normalizeError = (err: unknown): AppError => {
 		});
 	}
 
-	const dbError = isDatabaseError(err);
+	const dbError = getDatabaseError(err);
 	if (dbError) {
 		const errorCode =
 			(dbError.code && PG_ERROR_MAP[dbError.code]) || "INTERNAL_ERROR";
@@ -81,7 +81,7 @@ const normalizeError = (err: unknown): AppError => {
 		});
 	}
 
-	const errorStatus = isClientHttpStatus(err);
+	const errorStatus = getClientHttpStatus(err);
 	if (errorStatus) {
 		return new AppError(
 			HTTP_STATUS_TO_CODE[errorStatus] ?? "VALIDATION_ERROR",
@@ -97,4 +97,9 @@ const normalizeError = (err: unknown): AppError => {
 		cause: err,
 	});
 };
-export { toResponseBody, isDatabaseError, isClientHttpStatus, normalizeError };
+export {
+	toResponseBody,
+	getDatabaseError,
+	getClientHttpStatus,
+	normalizeError,
+};

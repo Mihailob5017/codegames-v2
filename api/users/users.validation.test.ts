@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createUserValidation } from "./admin.validation.ts";
+import { validateCreateUser } from "./users.validation.ts";
 
 const validUser = (
 	overrides: Record<string, unknown> = {},
@@ -16,7 +16,7 @@ const validUser = (
 // Returns the validation issues for `data`, failing the test if it unexpectedly passes.
 const issuesFor = (data: unknown) => {
 	try {
-		createUserValidation(data);
+		validateCreateUser(data);
 	} catch (error) {
 		if (error instanceof z.ZodError) return error.issues;
 		throw error;
@@ -26,19 +26,19 @@ const issuesFor = (data: unknown) => {
 
 const messagesFor = (data: unknown) => issuesFor(data).map((i) => i.message);
 
-describe("createUserValidation", () => {
+describe("validateCreateUser", () => {
 	it("returns a valid user unchanged", () => {
 		const input = validUser();
 
-		expect(createUserValidation(input)).toEqual(input);
+		expect(validateCreateUser(input)).toEqual(input);
 	});
 
 	it("strips fields that are not part of the schema, so clients cannot set privileged flags", () => {
-		const result = createUserValidation(
-			validUser({ isAdmin: true, isVerified: true, score: 9999, id: 1 }),
+		const result = validateCreateUser(
+			validUser({ role: "admin", isVerified: true, score: 9999, id: 1 }),
 		);
 
-		expect(result).not.toHaveProperty("isAdmin");
+		expect(result).not.toHaveProperty("role");
 		expect(result).not.toHaveProperty("isVerified");
 		expect(result).not.toHaveProperty("score");
 		expect(result).not.toHaveProperty("id");
@@ -50,7 +50,7 @@ describe("createUserValidation", () => {
 		["a string", "ada"],
 		["an array", [validUser()]],
 	])("rejects %s as the payload", (_label, payload) => {
-		expect(() => createUserValidation(payload)).toThrow(z.ZodError);
+		expect(() => validateCreateUser(payload)).toThrow(z.ZodError);
 	});
 
 	it("reports every invalid field at once rather than stopping at the first", () => {
@@ -78,7 +78,7 @@ describe("createUserValidation", () => {
 		it(`accepts the minimum length (${min})`, () => {
 			const input = validUser({ [field]: "a".repeat(min) });
 
-			expect(createUserValidation(input)).toMatchObject({
+			expect(validateCreateUser(input)).toMatchObject({
 				[field]: "a".repeat(min),
 			});
 		});
@@ -86,7 +86,7 @@ describe("createUserValidation", () => {
 		it(`accepts the maximum length (${max})`, () => {
 			const input = validUser({ [field]: "a".repeat(max) });
 
-			expect(createUserValidation(input)).toMatchObject({
+			expect(validateCreateUser(input)).toMatchObject({
 				[field]: "a".repeat(max),
 			});
 		});
@@ -128,7 +128,7 @@ describe("createUserValidation", () => {
 		it("trims surrounding whitespace", () => {
 			const input = validUser({ [field]: "  ada_l  " });
 
-			expect(createUserValidation(input)).toMatchObject({ [field]: "ada_l" });
+			expect(validateCreateUser(input)).toMatchObject({ [field]: "ada_l" });
 		});
 
 		it("rejects a whitespace-only value", () => {
@@ -140,9 +140,9 @@ describe("createUserValidation", () => {
 		it("measures length after trimming", () => {
 			const padded = ` ${"a".repeat(max)} `;
 
-			expect(
-				createUserValidation(validUser({ [field]: padded })),
-			).toMatchObject({ [field]: "a".repeat(max) });
+			expect(validateCreateUser(validUser({ [field]: padded }))).toMatchObject({
+				[field]: "a".repeat(max),
+			});
 		});
 	});
 
@@ -160,7 +160,7 @@ describe("createUserValidation", () => {
 		it("accepts a password of exactly 72 bytes", () => {
 			const password = "😀".repeat(18); // 36 characters, 72 bytes
 
-			expect(createUserValidation(validUser({ password }))).toMatchObject({
+			expect(validateCreateUser(validUser({ password }))).toMatchObject({
 				password,
 			});
 		});
@@ -168,7 +168,7 @@ describe("createUserValidation", () => {
 		it("accepts the longest ASCII password, since 50 characters are 50 bytes", () => {
 			const password = "a".repeat(50);
 
-			expect(createUserValidation(validUser({ password }))).toMatchObject({
+			expect(validateCreateUser(validUser({ password }))).toMatchObject({
 				password,
 			});
 		});
@@ -177,7 +177,7 @@ describe("createUserValidation", () => {
 	it("keeps password whitespace, since it is part of the secret", () => {
 		const password = "  secret  ";
 
-		expect(createUserValidation(validUser({ password }))).toMatchObject({
+		expect(validateCreateUser(validUser({ password }))).toMatchObject({
 			password,
 		});
 	});
@@ -186,7 +186,7 @@ describe("createUserValidation", () => {
 		it.each(["ada@example.com", "ada.lovelace+test@sub.example.co.uk"])(
 			"accepts %s",
 			(email) => {
-				expect(createUserValidation(validUser({ email }))).toMatchObject({
+				expect(validateCreateUser(validUser({ email }))).toMatchObject({
 					email,
 				});
 			},

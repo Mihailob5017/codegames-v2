@@ -116,7 +116,7 @@ The API follows **domain-first DDD** (TD-008). Check that new code fits it:
 
 - **Security:**
   - All external input (body, params, query, headers) is validated with Zod at the boundary.
-  - Unknown keys are stripped, so clients can't set `isAdmin`, `isVerified`, `score` or `id`.
+  - Unknown keys are stripped, so clients can't set `role`, `isVerified`, `score` or `id`.
   - No secrets, real passwords, or real personal data (emails, names) in code, seeds, tests or fixtures. Use `@example.com`.
   - No stack traces or internal error messages in responses.
   - Queries only go through the Drizzle query builder, or the `sql` template with bound parameters. Never build SQL by concatenating strings.

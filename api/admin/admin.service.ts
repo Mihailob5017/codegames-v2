@@ -1,26 +1,8 @@
-import type { CreateUserInput } from "./admin.validation.ts";
-import type { User } from "../db/schema.ts";
 import { AdminRepository } from "./admin.repository.ts";
 import { AppError } from "../error/app-error.ts";
-import { encryptPassword } from "../auth/auth.password.ts";
-import { env } from "../config/env.config.ts";
-// The only user fields the API may expose; password, isAdmin and timestamps stay server-side.
-type UserResponse = Pick<
-	User,
-	| "id"
-	| "firstName"
-	| "lastName"
-	| "email"
-	| "username"
-	| "score"
-	| "isVerified"
->;
-
-const toUserResponse = (user: User): UserResponse => {
-	const { id, firstName, lastName, email, username, score, isVerified } = user;
-
-	return { id, firstName, lastName, email, username, score, isVerified };
-};
+import { UsersService } from "../users/users.service.ts";
+import { toUserResponse, type UserResponse } from "../users/users.dto.ts";
+import type { CreateUserInput } from "../users/users.validation.ts";
 
 export const AdminService = {
 	deleteUser: async (userId: number): Promise<void> => {
@@ -28,15 +10,8 @@ export const AdminService = {
 		await AdminRepository.deleteUser(userId);
 	},
 
-	createUser: async (userData: CreateUserInput): Promise<UserResponse> => {
-		const hashedPassword = await encryptPassword(
-			userData.password,
-			env.BCRYPT_ROUNDS,
-		);
-		userData.password = hashedPassword;
-		const createdUser = await AdminRepository.createUser(userData);
-		return toUserResponse(createdUser);
-	},
+	createUser: (userData: CreateUserInput): Promise<UserResponse> =>
+		UsersService.createUser(userData),
 
 	getUserById: async (userId: number): Promise<UserResponse> => {
 		const user = await AdminRepository.getUserById(userId);

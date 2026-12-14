@@ -1,6 +1,6 @@
 import { db } from "../config/db.config.ts";
 import { env } from "../config/env.config.ts";
-import { encryptPassword } from "../auth/auth.password.ts";
+import { hashPassword } from "../auth/auth.password.ts";
 import { users, type NewUser } from "./schema.ts";
 
 const seedUsers: NewUser[] = [
@@ -10,7 +10,7 @@ const seedUsers: NewUser[] = [
 		lastName: "Boskovic",
 		email: "mixailo146@example.com",
 		password: "password",
-		isAdmin: true,
+		role: "admin",
 		isVerified: true,
 		score: 0,
 	},
@@ -20,7 +20,7 @@ const seedUsers: NewUser[] = [
 		lastName: "User",
 		email: "ximperl@example.com",
 		password: "password",
-		isAdmin: false,
+		role: "user",
 		isVerified: true,
 		score: 0,
 	},
@@ -30,7 +30,7 @@ const seedUsers: NewUser[] = [
 		lastName: "Doe",
 		email: "john_doe@example.com",
 		password: "password",
-		isAdmin: false,
+		role: "user",
 		isVerified: false,
 		score: 0,
 	},
@@ -40,7 +40,7 @@ const seedUsers: NewUser[] = [
 		lastName: "Lovelace",
 		email: "ada_codes@example.com",
 		password: "password",
-		isAdmin: false,
+		role: "user",
 		isVerified: true,
 		score: 1820,
 	},
@@ -50,7 +50,7 @@ const seedUsers: NewUser[] = [
 		lastName: "Hopper",
 		email: "grace_h@example.com",
 		password: "password",
-		isAdmin: true,
+		role: "admin",
 		isVerified: true,
 		score: 2450,
 	},
@@ -60,7 +60,7 @@ const seedUsers: NewUser[] = [
 		lastName: "Turing",
 		email: "alan_t@example.com",
 		password: "password",
-		isAdmin: false,
+		role: "user",
 		isVerified: true,
 		score: 3100,
 	},
@@ -70,7 +70,7 @@ const seedUsers: NewUser[] = [
 		lastName: "Torvalds",
 		email: "linus_t@example.com",
 		password: "password",
-		isAdmin: false,
+		role: "user",
 		isVerified: true,
 		score: 960,
 	},
@@ -80,7 +80,7 @@ const seedUsers: NewUser[] = [
 		lastName: "Hamilton",
 		email: "margaret_h@example.com",
 		password: "password",
-		isAdmin: false,
+		role: "user",
 		isVerified: true,
 		score: 2450,
 	},
@@ -90,7 +90,7 @@ const seedUsers: NewUser[] = [
 		lastName: "Ritchie",
 		email: "dennis_r@example.com",
 		password: "password",
-		isAdmin: false,
+		role: "user",
 		isVerified: false,
 		score: 0,
 	},
@@ -100,7 +100,7 @@ const seedUsers: NewUser[] = [
 		lastName: "Liskov",
 		email: "barbara_l@example.com",
 		password: "password",
-		isAdmin: false,
+		role: "user",
 		isVerified: true,
 		score: 410,
 	},
@@ -112,7 +112,7 @@ const seed = async () => {
 	const usersWithHashedPasswords = await Promise.all(
 		seedUsers.map(async (user) => ({
 			...user,
-			password: await encryptPassword(user.password, env.BCRYPT_ROUNDS),
+			password: await hashPassword(user.password, env.BCRYPT_ROUNDS),
 		})),
 	);
 

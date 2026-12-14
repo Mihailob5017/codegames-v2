@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { AppError } from "./app-error.ts";
 import {
-	isClientHttpStatus,
-	isDatabaseError,
+	getClientHttpStatus,
+	getDatabaseError,
 	normalizeError,
 	toResponseBody,
 } from "./error.normalize.ts";
@@ -26,17 +26,17 @@ const wrapLikeDrizzle = (cause: unknown) =>
 const errorWith = (fields: { status?: unknown; statusCode?: unknown }) =>
 	Object.assign(new Error("tagged"), fields);
 
-describe("isDatabaseError", () => {
+describe("getDatabaseError", () => {
 	it("returns a pg error thrown directly", () => {
 		const dbError = makeDbError("23505");
 
-		expect(isDatabaseError(dbError)).toBe(dbError);
+		expect(getDatabaseError(dbError)).toBe(dbError);
 	});
 
 	it("returns the pg error from the cause of a wrapped error", () => {
 		const dbError = makeDbError("23505");
 
-		expect(isDatabaseError(wrapLikeDrizzle(dbError))).toBe(dbError);
+		expect(getDatabaseError(wrapLikeDrizzle(dbError))).toBe(dbError);
 	});
 
 	it.each([
@@ -45,11 +45,11 @@ describe("isDatabaseError", () => {
 		["a non-Error value", "oops"],
 		["null", null],
 	])("returns null for %s", (_label, value) => {
-		expect(isDatabaseError(value)).toBeNull();
+		expect(getDatabaseError(value)).toBeNull();
 	});
 });
 
-describe("isClientHttpStatus", () => {
+describe("getClientHttpStatus", () => {
 	it.each([
 		["status 400", errorWith({ status: 400 }), 400],
 		["statusCode 413", errorWith({ statusCode: 413 }), 413],
@@ -61,7 +61,7 @@ describe("isClientHttpStatus", () => {
 			404,
 		],
 	])("returns the status for %s", (_label, error, expected) => {
-		expect(isClientHttpStatus(error)).toBe(expected);
+		expect(getClientHttpStatus(error)).toBe(expected);
 	});
 
 	it.each([
@@ -77,7 +77,7 @@ describe("isClientHttpStatus", () => {
 		["a non-Error object with a status", { status: 400 }],
 		["a non-Error value", "oops"],
 	])("returns null for %s", (_label, value) => {
-		expect(isClientHttpStatus(value)).toBeNull();
+		expect(getClientHttpStatus(value)).toBeNull();
 	});
 });
 

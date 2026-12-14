@@ -5,7 +5,7 @@ const VERSION = "v1";
 
 export const API_ROUTE = `${BASE_API_ROUTE}/${VERSION}`;
 
-export const HTTPStatusCodes: HttpStatusCodes = {
+export const HTTP_STATUS: HttpStatusCodes = {
 	OK: 200,
 	CREATED: 201,
 	NO_CONTENT: 204,

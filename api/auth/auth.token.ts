@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { AppError } from "../error/app-error.ts";
+import { userRole, type UserRole } from "../db/schema.ts";
 
 // TD-017. In the format jsonwebtoken's `expiresIn` accepts.
 export const ACCESS_TOKEN_TTL = "15m";
@@ -11,19 +12,18 @@ export const REFRESH_TOKEN_TTL = "7d";
 // stops a token's own header from choosing how it gets checked.
 const JWT_ALGORITHM = "HS256";
 
-export type Role = "user" | "admin";
-
 // What a verified access token contains. Parsed, not cast: jwt.verify returns
 // `string | JwtPayload`, which says nothing about our claims.
 const accessPayloadSchema = z.object({
 	sub: z.string(), // the user id, as a string by JWT convention
-	role: z.enum(["user", "admin"]),
+	// The same values as the database enum, so the two cannot drift apart.
+	role: z.enum(userRole.enumValues),
 });
 
 export type AccessTokenPayload = z.infer<typeof accessPayloadSchema>;
 
 export const signAccessToken = (
-	user: { id: number; role: Role },
+	user: { id: number; role: UserRole },
 	secret: string,
 ): string =>
 	// Build the claims explicitly: a JWT payload is readable by anyone, so passing an

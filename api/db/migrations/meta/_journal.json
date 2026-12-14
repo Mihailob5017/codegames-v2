@@ -22,6 +22,20 @@
       "when": 1790691511301,
       "tag": "0002_brave_butterfly",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796808037668,
+      "tag": "0003_add_user_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796808050016,
+      "tag": "0004_drop_is_admin",
+      "breakpoints": true
     }
   ]
 }

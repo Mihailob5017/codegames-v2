@@ -20,7 +20,7 @@ const storedUser = (): User => ({
 	lastName: "Lovelace",
 	email: "ada@example.com",
 	password: "secret1",
-	isAdmin: false,
+	role: "user",
 	isVerified: false,
 	score: 0,
 	createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -71,28 +71,6 @@ describe("AdminRepository.getAllUsers", () => {
 		const { text, params } = lastQuery();
 		expect(text).toMatch(/^select .+ from "users"$/);
 		expect(params).toEqual([]);
-	});
-});
-
-describe("AdminRepository.createUser", () => {
-	it("inserts the input and returns the stored row", async () => {
-		respondWith(storedUser());
-		const { username, firstName, lastName, email, password } = storedUser();
-
-		const created = await AdminRepository.createUser({
-			username,
-			firstName,
-			lastName,
-			email,
-			password,
-		});
-
-		expect(created).toEqual(storedUser());
-		const { text, params } = lastQuery();
-		expect(text).toMatch(/^insert into "users" .+ returning /);
-		expect(params).toEqual(
-			expect.arrayContaining([username, firstName, lastName, email, password]),
-		);
 	});
 });
 

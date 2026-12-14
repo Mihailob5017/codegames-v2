@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ExpressServer from "../config/express.config.ts";
 import type { User } from "../db/schema.ts";
 import { AdminRepository } from "./admin.repository.ts";
+import { UsersRepository } from "../users/users.repository.ts";
 import adminRouter from "./admin.route.ts";
 import { verifyPassword } from "../auth/auth.password.ts";
 
@@ -11,11 +12,14 @@ import { verifyPassword } from "../auth/auth.password.ts";
 // importing db.config.ts (which needs DATABASE_URL) or touching a database.
 vi.mock(import("./admin.repository.ts"), () => ({
 	AdminRepository: {
-		createUser: vi.fn(),
 		deleteUser: vi.fn(),
 		getUserById: vi.fn(),
 		getAllUsers: vi.fn(),
 	},
+}));
+// Creating a user goes through the shared users module.
+vi.mock(import("../users/users.repository.ts"), () => ({
+	UsersRepository: { createUser: vi.fn() },
 }));
 
 const app = new ExpressServer(
@@ -67,7 +71,7 @@ const validUser = () => ({
 const storedUser = (): User => ({
 	...validUser(),
 	id: 1,
-	isAdmin: false,
+	role: "user",
 	isVerified: false,
 	score: 0,
 	createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -93,7 +97,7 @@ const savedUser = () => ({
 
 describe(`POST ${USERS}`, () => {
 	it("responds 201 with the public fields of the created user", async () => {
-		vi.mocked(AdminRepository.createUser).mockResolvedValueOnce(storedUser());
+		vi.mocked(UsersRepository.createUser).mockResolvedValueOnce(storedUser());
 
 		const res = await request(app).post(USERS).send(validUser());
 
@@ -107,16 +111,16 @@ describe(`POST ${USERS}`, () => {
 			score: 0,
 			isVerified: false,
 		});
-		expect(AdminRepository.createUser).toHaveBeenCalledWith(savedUser());
+		expect(UsersRepository.createUser).toHaveBeenCalledWith(savedUser());
 		expect(pipelineErrors).toEqual([]);
 	});
 
 	it("stores a bcrypt hash of the password, never the password itself", async () => {
-		vi.mocked(AdminRepository.createUser).mockResolvedValueOnce(storedUser());
+		vi.mocked(UsersRepository.createUser).mockResolvedValueOnce(storedUser());
 
 		await request(app).post(USERS).send(validUser());
 
-		const saved = vi.mocked(AdminRepository.createUser).mock.calls[0]?.[0];
+		const saved = vi.mocked(UsersRepository.createUser).mock.calls[0]?.[0];
 		expect(saved?.password).not.toBe(validUser().password);
 		await expect(
 			verifyPassword(validUser().password, saved?.password ?? ""),
@@ -124,25 +128,25 @@ describe(`POST ${USERS}`, () => {
 	});
 
 	it("never returns the password or other internal fields", async () => {
-		vi.mocked(AdminRepository.createUser).mockResolvedValueOnce(storedUser());
+		vi.mocked(UsersRepository.createUser).mockResolvedValueOnce(storedUser());
 
 		const res = await request(app).post(USERS).send(validUser());
 
 		expect(res.body).not.toHaveProperty("password");
-		expect(res.body).not.toHaveProperty("isAdmin");
+		expect(res.body).not.toHaveProperty("role");
 		expect(res.body).not.toHaveProperty("createdAt");
 		expect(res.body).not.toHaveProperty("updatedAt");
 		expect(res.text).not.toContain("secret1");
 	});
 
 	it("drops privileged fields sent by the client before saving", async () => {
-		vi.mocked(AdminRepository.createUser).mockResolvedValueOnce(storedUser());
+		vi.mocked(UsersRepository.createUser).mockResolvedValueOnce(storedUser());
 
 		await request(app)
 			.post(USERS)
-			.send({ ...validUser(), isAdmin: true, isVerified: true });
+			.send({ ...validUser(), role: "admin", isVerified: true });
 
-		expect(AdminRepository.createUser).toHaveBeenCalledWith(savedUser());
+		expect(UsersRepository.createUser).toHaveBeenCalledWith(savedUser());
 	});
 
 	it("responds 400 with a per-field error list for an invalid payload", async () => {
@@ -164,7 +168,7 @@ describe(`POST ${USERS}`, () => {
 			]),
 		);
 		expect(res.body.details).toHaveLength(2);
-		expect(AdminRepository.createUser).not.toHaveBeenCalled();
+		expect(UsersRepository.createUser).not.toHaveBeenCalled();
 		expect(pipelineErrors).toEqual([]);
 	});
 
@@ -212,7 +216,7 @@ describe(`POST ${USERS}`, () => {
 	});
 
 	it("responds 500 with a generic message and does not leak internal error details", async () => {
-		vi.mocked(AdminRepository.createUser).mockRejectedValueOnce(
+		vi.mocked(UsersRepository.createUser).mockRejectedValueOnce(
 			new Error("connection string postgres://secret@db"),
 		);
 
@@ -236,7 +240,7 @@ const publicUser = {
 	isVerified: false,
 };
 
-const hiddenFields = ["password", "isAdmin", "createdAt", "updatedAt"];
+const hiddenFields = ["password", "role", "createdAt", "updatedAt"];
 
 const internalErrorBody = () => ({
 	code: "INTERNAL_ERROR",
